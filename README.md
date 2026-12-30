@@ -18,7 +18,6 @@ A self-hosted, zero-dependency Steam multi-region deals and historical-low price
 - **Bilingual Search**: Search active deals by Chinese title, English title, edition name, or Steam AppID.
 - **Interactive 3D Day/Night Earth Globe**: Built with a zero-dependency WebGL1 shader that renders real-time solar day/night lighting (terminator, twilight band, and nocturnal city lights) from the current clock and smoothly rotates along the shortest spherical path to focus on the selected Steam region (Google Earth style) against a pure `#000000` background.
 - **Zero Paid APIs & Zero pip Dependencies**: Runs purely on Python standard library + SQLite.
-<img width="2704" height="3970" alt="127 0 0 1_8787_ (1)" src="https://github.com/user-attachments/assets/347dc1b9-c17f-4881-bdd4-c7326941be1c" />
 
 ## Supported Regions
 
