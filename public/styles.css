@@ -47,19 +47,33 @@ a {
   display: none !important;
 }
 
-/* Seamless Cosmic Earth Background */
+/* Seamless Interactive 3D Night Earth Backdrop */
 .terra-backdrop {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background-color: #000000;
-  background-image:
-    radial-gradient(circle at 72% 46%, rgba(0, 0, 0, 0.12) 0%, rgba(0, 0, 0, 0.45) 48%, rgba(0, 0, 0, 0.88) 82%),
-    url("/assets/bg-terra.jpg");
-  background-repeat: no-repeat;
-  background-position: 74% 46%;
-  background-size: cover, min(92vw, 1180px) auto;
+  background: #000000;
+  overflow: hidden;
+}
+
+#terraGlobeCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.terra-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 64% 48%,
+    rgba(0, 0, 0, 0.06) 0%,
+    rgba(0, 0, 0, 0.28) 54%,
+    rgba(0, 0, 0, 0.68) 100%
+  );
 }
 
 .shell {

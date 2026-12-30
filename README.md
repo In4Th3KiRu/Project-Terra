@@ -16,6 +16,7 @@ A self-hosted, zero-dependency Steam multi-region deals and historical-low price
   - **Watchlist**: Per-region tracked games with target price thresholds, reference low prices, and pure SVG daily price curves.
 - **Validated Edition Tiers**: Parses Steam `package_groups` into up to 3 tiers with real edition name validation (`Standard`, `Deluxe`, `Gold`, `Ultimate`, etc.), filtering out multi-packs, commercial licenses, soundtracks, and DLC sets.
 - **Bilingual Search**: Search active deals by Chinese title, English title, edition name, or Steam AppID.
+- **Interactive 3D Night Earth Globe**: Built with a zero-dependency WebGL1 shader that smoothly rotates along the shortest spherical path to focus on the selected Steam region (Google Earth style) against a pure `#000000` background.
 - **Zero Paid APIs & Zero pip Dependencies**: Runs purely on Python standard library + SQLite.
 <img width="2704" height="3970" alt="127 0 0 1_8787_ (1)" src="https://github.com/user-attachments/assets/347dc1b9-c17f-4881-bdd4-c7326941be1c" />
 
@@ -56,13 +57,13 @@ Open `http://127.0.0.1:8787` in your browser.
 | `TERRA_INTERVAL_SECONDS` | `7200` | Auto-sync interval in seconds (2 hours) |
 | `TERRA_RADAR_COUNT` | `200` | Top-seller specials pool size per region |
 
-## Background Wallpaper & Customization
+## 3D Globe & Texture Attribution
 
-The default background image (`public/assets/bg-terra.jpg`) was sourced from Wallhaven ([`wallhaven-4yl32g`](https://wallhaven.cc/w/4yl32g), night-view Earth imagery derived from NASA Black Marble) and is included for personal, non-commercial display only.
+The interactive 3D night Earth backdrop is rendered locally via a zero-dependency WebGL1 shader ([`public/terra-globe.js`](./public/terra-globe.js)) with no third-party wallpaper assets.
 
-You can customize it at any time:
-- **Replace**: Drop your own local image at `public/assets/bg-terra.jpg` and hard-refresh the browser (`Ctrl + F5`).
-- **Disable**: Remove `public/assets/bg-terra.jpg` to use a pure `#000000` minimalist dark canvas.
+The bundled equirectangular night texture (`public/assets/earth-night.jpg`) is derived from **NASA Earth Observatory's Black Marble** imagery, which is in the **Public Domain** (U.S. Government work under 17 U.S.C. § 105).
+
+You can swap `public/assets/earth-night.jpg` with any other equirectangular world map if desired.
 
 ## Project Structure
 
@@ -72,10 +73,11 @@ Project-Terra/
 ├── public/
 │   ├── index.html          # Single-page dashboard markup
 │   ├── styles.css          # Minimalist dark cosmic styling
+│   ├── terra-globe.js      # Zero-dependency WebGL1 3D rotating Earth backdrop
 │   ├── app.js              # Client state, ZH/EN i18n, region switcher, SVG chart
 │   ├── favicon.svg         # Site icon
 │   └── assets/
-│       └── bg-terra.jpg    # Customizable background image
+│       └── earth-night.jpg # NASA Black Marble (Public Domain) equirectangular map
 ├── data/                   # Auto-created local SQLite database (gitignored)
 ├── LICENSE                 # PolyForm Noncommercial License 1.0.0
 ├── README.md

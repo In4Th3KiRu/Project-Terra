@@ -16,6 +16,7 @@
   - **自选监控**：按区域独立记录现价、参考史低、目标心理价与纯 SVG 日价格曲线。
 - **多版本价格校验**：自动解析 Steam `package_groups` 并校验真实版本名（如 `标准版` / `豪华版` / `黄金版` / `终极版` 等），过滤多人包、商业授权、原声带与独立 DLC 组合包。
 - **中 / 英文双向搜索**：支持在当前榜单内通过中文名、英文名、版本名或 AppID 搜索。
+- **交互式 3D 夜间地球背景**：基于零依赖 WebGL1 着色器本地实时渲染，切换 Steam 区域时地球沿最短球面路径平滑旋转定位到对应地区（类似 Google Earth），背景保持纯黑 `#000000`。
 - **零付费接口 / 零第三方 Python 依赖**：仅使用 Python 标准库与内置 SQLite。
 <img width="2704" height="7248" alt="127 0 0 1_8787_ (2)" src="https://github.com/user-attachments/assets/e5dee035-eb02-44b3-86fa-eae7ba395329" />
 
@@ -56,13 +57,13 @@ python server.py
 | `TERRA_INTERVAL_SECONDS` | `7200` | 自动巡检间隔秒数（默认 2 小时） |
 | `TERRA_RADAR_COUNT` | `200` | 每区热销特惠池收录上限 |
 
-## 背景壁纸来源与自定义
+## 3D 地球与纹理来源说明
 
-默认背景图 `public/assets/bg-terra.jpg` 来源自 Wallhaven（[`wallhaven-4yl32g`](https://wallhaven.cc/w/4yl32g)，夜间地球影像源自 NASA Black Marble），仅用于个人非商业展示。
+背景为本地零依赖 WebGL1 着色器实时渲染的 3D 夜间地球（[`public/terra-globe.js`](./public/terra-globe.js)），已彻底移除第三方静态壁纸素材。
 
-你可以随时自行替换或移除：
-- **自定义壁纸**：将本地图片命名为 `bg-terra.jpg` 放入 `public/assets/` 覆盖原文件，然后 `Ctrl + F5` 强刷浏览器即可生效。
-- **纯黑无背景**：直接删除 `public/assets/bg-terra.jpg` 即可回退为 `#000000` 极简纯黑底色。
+内置等距圆柱投影夜景贴图 `public/assets/earth-night.jpg` 源自 **NASA Earth Observatory Black Marble** 影像，属于美国政府 **公有领域（Public Domain, 17 U.S.C. § 105）** 作品，可安心开源及二次修改。
+
+如需自定义外观，可将任意等距圆柱投影世界地图替换至 `public/assets/earth-night.jpg` 后强刷浏览器。
 
 ## 目录结构
 
@@ -72,10 +73,11 @@ Project-Terra/
 ├── public/
 │   ├── index.html          # 单页看板入口
 │   ├── styles.css          # 极简深黑样式与响应式布局
+│   ├── terra-globe.js      # 零依赖 WebGL1 3D 旋转地球背景
 │   ├── app.js              # 前端交互、中英文词典、多区切换与 SVG 日价格曲线
 │   ├── favicon.svg         # 站点图标
 │   └── assets/
-│       └── bg-terra.jpg    # 可替换背景图片
+│       └── earth-night.jpg # NASA Black Marble（公有领域）夜景贴图
 ├── data/                   # 运行时自动生成的本地数据库（已纳入 .gitignore）
 ├── LICENSE                 # PolyForm Noncommercial License 1.0.0
 ├── README.md               # 英文说明文档

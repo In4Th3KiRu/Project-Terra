@@ -1439,6 +1439,7 @@ els.regionSelect.addEventListener("change", async () => {
   state.regionMeta = getRegionMeta(state.region);
   state.detail = null;
   state.radar = null;
+  window.TerraGlobe?.focusRegion(state.region);
   showToast(T().toastRegionSwitched(regionLabel(state.regionMeta)));
   applyI18n();
   renderActiveTab();
@@ -1564,6 +1565,7 @@ els.sortSelect.addEventListener("change", () => {
 });
 
 applyI18n();
+window.TerraGlobe?.init("terraGlobeCanvas", state.region);
 loadAll(false);
 
 let pollTimer = null;
