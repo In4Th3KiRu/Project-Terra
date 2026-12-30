@@ -17,6 +17,7 @@
 - **多版本价格校验**：自动解析 Steam `package_groups` 并校验真实版本名（如 `标准版` / `豪华版` / `黄金版` / `终极版` 等），过滤多人包、商业授权、原声带与独立 DLC 组合包。
 - **中 / 英文双向搜索**：支持在当前榜单内通过中文名、英文名、版本名或 AppID 搜索。
 - **零付费接口 / 零第三方 Python 依赖**：仅使用 Python 标准库与内置 SQLite。
+<img width="2704" height="7248" alt="127 0 0 1_8787_ (2)" src="https://github.com/user-attachments/assets/e5dee035-eb02-44b3-86fa-eae7ba395329" />
 
 ## 支持区域
 
