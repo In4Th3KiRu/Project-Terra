@@ -17,6 +17,7 @@ A self-hosted, zero-dependency Steam multi-region deals and historical-low price
 - **Validated Edition Tiers**: Parses Steam `package_groups` into up to 3 tiers with real edition name validation (`Standard`, `Deluxe`, `Gold`, `Ultimate`, etc.), filtering out multi-packs, commercial licenses, soundtracks, and DLC sets.
 - **Bilingual Search**: Search active deals by Chinese title, English title, edition name, or Steam AppID.
 - **Zero Paid APIs & Zero pip Dependencies**: Runs purely on Python standard library + SQLite.
+<img width="2704" height="3970" alt="127 0 0 1_8787_ (1)" src="https://github.com/user-attachments/assets/347dc1b9-c17f-4881-bdd4-c7326941be1c" />
 
 ## Supported Regions
 
