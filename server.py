@@ -488,18 +488,42 @@ def http_get_text(url: str, timeout: int = 15, extra_headers: dict[str, str] | N
         return resp.read().decode("utf-8", errors="replace")
 
 
-def http_get_json(url: str, timeout: int = 15) -> Any:
+def http_get_json(
+    url: str,
+    timeout: int = 15,
+    accept_language: str = "zh-CN,zh;q=0.9,en;q=0.8",
+) -> Any:
     req = urllib.request.Request(
         url,
         headers={
             "User-Agent": USER_AGENT,
             "Accept": "application/json, text/plain, */*",
-            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+            "Accept-Language": accept_language,
         },
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = resp.read().decode("utf-8", errors="replace")
         return json.loads(raw)
+
+
+def fetch_steam_english_name_single(appid: int) -> str:
+    """Fetch an app's official English store title as a fallback when search pagination misses it."""
+    try:
+        params = urllib.parse.urlencode(
+            {"appids": str(appid), "cc": "us", "l": "english", "filters": "basic"}
+        )
+        payload = http_get_json(
+            f"{STEAM_APPDETAILS_URL}?{params}",
+            timeout=12,
+            accept_language="en-US,en;q=0.9",
+        )
+        entry = payload.get(str(appid))
+        if entry and entry.get("success"):
+            name = ((entry.get("data") or {}).get("name") or "").strip()
+            return name
+    except Exception:
+        return ""
+    return ""
 
 
 def is_us_pacific_dst(dt_naive: datetime) -> bool:
@@ -762,42 +786,54 @@ def fetch_steam_english_names(region: str = "cn", target_count: int = RADAR_TARG
     rc = normalize_region(region)
     names_en: dict[int, str] = {}
     start = 0
-    for _ in range(10):
-        if len(names_en) >= target_count:
+    fetch_goal = target_count + 60
+    for _ in range(14):
+        if len(names_en) >= fetch_goal:
             break
-        try:
-            params = urllib.parse.urlencode(
-                {
-                    "query": "",
-                    "start": str(start),
-                    "count": "50",
-                    "specials": "1",
-                    "category1": "998",
-                    "filter": "topsellers",
-                    "cc": rc,
-                    "l": "english",
-                    "infinite": "1",
-                }
-            )
-            payload = http_get_json(f"{STEAM_SEARCH_RESULTS_URL}?{params}", timeout=15)
-            raw_html = payload.get("results_html") or ""
-            cards = re.findall(
-                r'<a\b[^>]*class="search_result_row[^"]*"[\s\S]*?</a>',
-                raw_html,
-            )
-            if not cards:
+        params = urllib.parse.urlencode(
+            {
+                "query": "",
+                "start": str(start),
+                "count": "50",
+                "specials": "1",
+                "category1": "998",
+                "filter": "topsellers",
+                "cc": rc,
+                "l": "english",
+                "infinite": "1",
+            }
+        )
+        url = f"{STEAM_SEARCH_RESULTS_URL}?{params}"
+        payload = None
+        for attempt in range(2):
+            try:
+                payload = http_get_json(
+                    url,
+                    timeout=15,
+                    accept_language="en-US,en;q=0.9",
+                )
                 break
-            for card in cards:
-                m_id = re.search(r'data-ds-appid="(\d+)"', card)
-                m_t = re.search(r'<span class="title">([\s\S]*?)</span>', card)
-                if m_id and m_t:
-                    names_en[int(m_id.group(1))] = html_lib.unescape(m_t.group(1)).strip()
-            start += len(cards)
-            if start >= int(payload.get("total_count") or 0):
-                break
-            time.sleep(0.22)
-        except Exception:
+            except Exception:
+                if attempt == 0:
+                    time.sleep(1.0)
+        if not payload:
             break
+        raw_html = payload.get("results_html") or ""
+        cards = re.findall(
+            r'<a\b[^>]*class="search_result_row[^"]*"[\s\S]*?</a>',
+            raw_html,
+        )
+        if not cards:
+            break
+        for card in cards:
+            m_id = re.search(r'data-ds-appid="(\d+)"', card)
+            m_t = re.search(r'<span class="title">([\s\S]*?)</span>', card)
+            if m_id and m_t:
+                names_en[int(m_id.group(1))] = html_lib.unescape(m_t.group(1)).strip()
+        start += len(cards)
+        if start >= int(payload.get("total_count") or 0):
+            break
+        time.sleep(0.22)
     return names_en
 
 
@@ -1215,6 +1251,16 @@ def sync_radar(region: str = "cn", reason: str = "scheduled", force: bool = Fals
         ).fetchall()
         obs_map = {r["appid"]: float(r["min_price"]) for r in obs_rows}
 
+        known_en: dict[int, str] = {}
+        for r_en in conn.execute(
+            "SELECT appid, name_en FROM radar_deals WHERE name_en IS NOT NULL AND name_en != ''"
+        ).fetchall():
+            known_en[r_en["appid"]] = r_en["name_en"]
+        for g_en in conn.execute(
+            "SELECT appid, name_en FROM games WHERE name_en IS NOT NULL AND name_en != ''"
+        ).fetchall():
+            known_en[g_en["appid"]] = g_en["name_en"]
+
         conn.execute("DELETE FROM radar_deals WHERE region = ?", (rc,))
 
         for appid, item in merged.items():
@@ -1248,7 +1294,12 @@ def sync_radar(region: str = "cn", reason: str = "scheduled", force: bool = Fals
                 sale_end_at = prev.get("sale_end_at") or ""
                 sale_end_ts = int(prev.get("sale_end_ts") or 0)
                 sale_end_exact = int(prev.get("sale_end_exact") or 0)
-                name_en = english_names.get(appid) or prev.get("name_en") or ""
+                name_en = (
+                    english_names.get(appid)
+                    or prev.get("name_en")
+                    or known_en.get(appid)
+                    or ""
+                )
                 if cs_checked:
                     cs_matched += 1
             else:
@@ -1269,8 +1320,9 @@ def sync_radar(region: str = "cn", reason: str = "scheduled", force: bool = Fals
                 sale_end_exact = 0
                 name_en = (
                     english_names.get(appid)
-                    or (sig.get("cs_title_en") if sig else "")
                     or (prev.get("name_en") if prev else "")
+                    or known_en.get(appid)
+                    or (sig.get("cs_title_en") if sig else "")
                     or ""
                 )
 
@@ -1344,11 +1396,11 @@ def sync_radar(region: str = "cn", reason: str = "scheduled", force: bool = Fals
             )
         conn.commit()
 
-    # Step 2b: Enrich only unlocked / newly-entered / missing-deadline featured games
+    # Step 2b: Enrich only unlocked / newly-entered / missing-deadline / missing-English featured games
     with DB_LOCK, get_conn() as conn:
         enrich_rows = conn.execute(
             """
-            SELECT appid, name, final_price, initial_price, discount_percent,
+            SELECT appid, name, name_en, final_price, initial_price, discount_percent,
                    editions_json, sale_end_ts, sale_end_exact, is_freebie
             FROM radar_deals
             WHERE region = ?
@@ -1374,17 +1426,19 @@ def sync_radar(region: str = "cn", reason: str = "scheduled", force: bool = Fals
         )
         need_ed = (not row["is_freebie"]) and (force or not (row["editions_json"] or ""))
         need_end = not locked
-        if need_ed or need_end:
-            to_enrich.append((row, need_ed, need_end))
+        need_en = not (row["name_en"] or "").strip()
+        if need_ed or need_end or need_en:
+            to_enrich.append((row, need_ed, need_end, need_en))
 
     st["stage"] = "editions"
     enriched_count = 0
     total_enrich = len(to_enrich)
-    for idx, (row, need_ed, need_end) in enumerate(to_enrich):
+    for idx, (row, need_ed, need_end, need_en) in enumerate(to_enrich):
         pct = 54 + int(((idx + 1) / max(1, total_enrich)) * 38)
         set_sync_progress(rc, pct, int((total_enrich - idx) * 0.65) + 2)
         new_ed_json = row["editions_json"] or ""
         end_info: dict[str, Any] | None = None
+        fetched_en = ""
 
         if need_ed:
             try:
@@ -1404,6 +1458,9 @@ def sync_radar(region: str = "cn", reason: str = "scheduled", force: bool = Fals
                 end_info = fetch_steam_sale_end(row["appid"], region=rc)
             except Exception:
                 end_info = None
+
+        if need_en:
+            fetched_en = fetch_steam_english_name_single(row["appid"])
 
         with DB_LOCK, get_conn() as conn:
             if end_info and end_info.get("sale_end_ts"):
@@ -1426,6 +1483,11 @@ def sync_radar(region: str = "cn", reason: str = "scheduled", force: bool = Fals
                 conn.execute(
                     "UPDATE radar_deals SET editions_json = ? WHERE region = ? AND appid = ?",
                     (new_ed_json, rc, row["appid"]),
+                )
+            if fetched_en:
+                conn.execute(
+                    "UPDATE radar_deals SET name_en = ? WHERE appid = ? AND (name_en IS NULL OR name_en = '')",
+                    (fetched_en, row["appid"]),
                 )
             conn.commit()
         enriched_count += 1
@@ -1785,6 +1847,15 @@ def sync_single_game(appid: int, region: str = "cn") -> dict[str, Any]:
             except Exception:
                 end_info = None
         save_fetch_result(res, region=rc, end_info=end_info)
+        with DB_LOCK, get_conn() as conn:
+            g_row = conn.execute("SELECT name_en FROM games WHERE appid = ?", (appid,)).fetchone()
+            need_en = g_row is not None and not (g_row["name_en"] or "").strip()
+        if need_en:
+            en_name = fetch_steam_english_name_single(appid)
+            if en_name:
+                with DB_LOCK, get_conn() as conn:
+                    conn.execute("UPDATE games SET name_en = ? WHERE appid = ?", (en_name, appid))
+                    conn.commit()
         return {"ok": True, "appid": appid, "region": rc, "outlier": res["outlier"], "note": res["note"]}
     except Exception as exc:
         ts = now_iso()
