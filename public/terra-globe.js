@@ -68,11 +68,9 @@
         vec3 outerPos = ro + rd * (-b);
         vec3 outerN = normalize(outerPos);
         float outerDot = dot(outerN, sunView);
-        float outerSun = smoothstep(-0.20, 0.85, outerDot);
-        float outerTwilight = exp(-pow((outerDot + 0.02) / 0.24, 2.0));
-        vec3 outerCol = vec3(0.32, 0.58, 0.94) * exp(-dOut * 21.0) * outerSun * 0.52;
-        outerCol += vec3(0.88, 0.42, 0.16) * exp(-dOut * 28.0) * outerTwilight * 0.24;
-        outerCol += vec3(0.07, 0.14, 0.28) * exp(-dOut * 34.0) * 0.22;
+        float outerSun = smoothstep(-0.18, 0.82, outerDot);
+        vec3 outerCol = vec3(0.28, 0.56, 0.94) * exp(-dOut * 28.0) * outerSun * 0.38
+                      + vec3(0.06, 0.13, 0.26) * exp(-dOut * 38.0) * 0.14;
         gl_FragColor = vec4(outerCol, 1.0);
         return;
       }
@@ -102,44 +100,57 @@
       float landMask = smoothstep(0.015, 0.22, nightTex.b * 0.65 + nightTex.g * 0.35 + nightTex.r * 0.15);
       float city = smoothstep(0.12, 0.86, lum);
 
-      vec3 baseOcean = vec3(0.006, 0.015, 0.050);
-      vec3 baseLand = vec3(0.026, 0.060, 0.152);
+      vec3 baseOcean = vec3(0.005, 0.012, 0.038);
+      vec3 baseLand = vec3(0.018, 0.042, 0.105);
       vec3 base = mix(baseOcean, baseLand, landMask);
       base += vec3(0.020, 0.042, 0.098) * smoothstep(0.03, 0.32, lum);
-      vec3 nightSurface = base * (0.62 + 0.38 * smoothstep(-0.85, 0.05, sunDot));
+      vec3 nightSurface = base * (0.58 + 0.42 * smoothstep(-0.85, 0.05, sunDot));
 
       vec3 warmLight = mix(vec3(1.0, 0.72, 0.28), vec3(1.0, 0.94, 0.74), city);
       vec3 lights = warmLight * pow(city, 1.12) * (1.58 + 0.22 * u_flight);
 
-      // Day side: orbital-graded NASA Blue Marble (restrained exposure for dark UI legibility)
-      vec3 dayFallback = mix(vec3(0.05, 0.14, 0.30), vec3(0.16, 0.26, 0.22), landMask);
+      // Day side: clean orbital Blue Marble (lifted sapphire ocean, soft polar highlight roll-off)
+      vec3 dayFallback = mix(vec3(0.05, 0.16, 0.36), vec3(0.18, 0.28, 0.22), landMask);
       vec3 daySample = mix(dayFallback, dayTex, u_dayReady);
-      vec3 dayGraded = pow(max(daySample, vec3(0.0)), vec3(1.12)) * 0.72;
-      float diff = pow(max(sunDot, 0.0), 0.72);
-      float oceanMask = smoothstep(0.04, 0.22, daySample.b - max(daySample.r, daySample.g) * 0.88);
+      vec3 dayCol = pow(max(daySample, vec3(0.0)), vec3(0.90));
+
+      // Lift NASA Blue Marble dark bathymetry oceans into clear orbital sapphire blue
+      float oceanMask = smoothstep(0.02, 0.12, daySample.b - daySample.r)
+                      * (1.0 - smoothstep(0.18, 0.45, daySample.g));
+      vec3 liftedOcean = dayCol * vec3(1.15, 1.38, 1.80) + vec3(0.025, 0.085, 0.205);
+      dayCol = mix(dayCol, liftedOcean, oceanMask);
+
+      // Gentle highlight compression so polar ice/snow stays silky rather than harsh white patches
+      float dayPeak = max(dayCol.r, max(dayCol.g, dayCol.b));
+      dayCol = dayCol / (1.0 + dayPeak * 0.45);
+
+      // Crisp solar illumination curve: clearly sunlit daytime vs clean shadow transition
+      float dayMask = smoothstep(-0.12, 0.20, sunDot);
+      float nightMask = smoothstep(0.06, -0.14, sunDot);
+      float diff = smoothstep(-0.14, 0.72, sunDot);
+      float directSun = pow(max(sunDot, 0.0), 0.58);
+      float lit = mix(diff, directSun, 0.45);
+
+      // Subtle ocean sun glint
       vec3 halfVec = normalize(sunView - rd);
-      float spec = pow(max(dot(n, halfVec), 0.0), 26.0) * oceanMask * diff * 0.20;
-      vec3 daySurface = dayGraded * (0.14 + 0.86 * diff) + vec3(0.56, 0.76, 0.98) * spec;
+      float spec = pow(max(dot(n, halfVec), 0.0), 42.0) * oceanMask * directSun * 0.16;
 
-      // Day / twilight terminator / night blend
-      float dayMask = smoothstep(-0.10, 0.14, sunDot);
-      float nightMask = smoothstep(0.08, -0.14, sunDot);
-      float twilight = exp(-pow((sunDot + 0.015) / 0.095, 2.0));
-
-      vec3 col = mix(nightSurface, daySurface, dayMask);
-      col += vec3(0.84, 0.34, 0.12) * twilight * (0.20 + 0.16 * dayMask);
-      col += lights * nightMask;
-
-      // True Fresnel atmospheric rim glow aligned with real-time sun direction
+      // Subtle orbital Rayleigh sky veil across sunlit hemisphere
       float viewDot = max(dot(n, -rd), 0.0);
       float rim = 1.0 - viewDot;
+      vec3 rayleigh = vec3(0.11, 0.27, 0.56) * (0.12 + 0.34 * pow(rim, 1.8)) * dayMask * (0.35 + 0.65 * lit);
+
+      vec3 daySurface = dayCol * (0.20 + 0.78 * lit) + rayleigh + vec3(0.55, 0.76, 0.98) * spec;
+
+      // Clean orbital day / night blend (no muddy orange terminator stripe)
+      vec3 col = mix(nightSurface, daySurface, dayMask) + lights * nightMask;
+
+      // Thin, sleek Fresnel atmospheric horizon rim aligned with real-time sun direction
       float nSunDot = dot(n, sunView);
-      float sunRim = smoothstep(-0.18, 0.84, nSunDot);
-      float twilightRim = exp(-pow((nSunDot + 0.02) / 0.24, 2.0));
-      vec3 atmo = vec3(0.38, 0.66, 0.98) * pow(rim, 3.0) * sunRim * 1.15
-                + vec3(0.84, 0.93, 1.00) * pow(rim, 8.8) * sunRim * 1.08
-                + vec3(0.92, 0.44, 0.18) * pow(rim, 3.8) * twilightRim * 0.45;
-      vec3 shadowRim = vec3(0.09, 0.20, 0.42) * pow(rim, 4.2) * 0.36;
+      float sunRim = smoothstep(-0.16, 0.82, nSunDot);
+      vec3 atmo = vec3(0.32, 0.62, 0.98) * pow(rim, 4.2) * sunRim * 0.72
+                + vec3(0.75, 0.89, 1.00) * pow(rim, 11.0) * sunRim * 0.55;
+      vec3 shadowRim = vec3(0.08, 0.18, 0.38) * pow(rim, 4.8) * 0.28;
       col += atmo + shadowRim;
 
       // Active-region pinpoint beacon + breathing pulse ring (softly dims mid-flight)
@@ -153,11 +164,9 @@
 
       // Smooth anti-aliased sphere edge against outer halo
       float edgeMask = smoothstep(0.0, 0.018, sqrtDisc);
-      float outerSunEdge = smoothstep(-0.20, 0.85, nSunDot);
-      float outerTwilightEdge = exp(-pow((nSunDot + 0.02) / 0.24, 2.0));
-      vec3 edgeHalo = vec3(0.32, 0.58, 0.94) * outerSunEdge * 0.52
-                    + vec3(0.88, 0.42, 0.16) * outerTwilightEdge * 0.24
-                    + vec3(0.07, 0.14, 0.28) * 0.22;
+      float outerSunEdge = smoothstep(-0.18, 0.82, nSunDot);
+      vec3 edgeHalo = vec3(0.28, 0.56, 0.94) * outerSunEdge * 0.38
+                    + vec3(0.06, 0.13, 0.26) * 0.14;
       col = mix(edgeHalo, col, edgeMask);
 
       gl_FragColor = vec4(col, 1.0);
