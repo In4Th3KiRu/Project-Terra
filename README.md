@@ -16,7 +16,7 @@ A self-hosted, zero-dependency Steam multi-region deals and historical-low price
   - **Watchlist**: Per-region tracked games with target price thresholds, reference low prices, and pure SVG daily price curves.
 - **Validated Edition Tiers**: Parses Steam `package_groups` into up to 3 tiers with real edition name validation (`Standard`, `Deluxe`, `Gold`, `Ultimate`, etc.), filtering out multi-packs, commercial licenses, soundtracks, and DLC sets.
 - **Bilingual Search**: Search active deals by Chinese title, English title, edition name, or Steam AppID.
-- **Interactive 3D Night Earth Globe**: Built with a zero-dependency WebGL1 shader that smoothly rotates along the shortest spherical path to focus on the selected Steam region (Google Earth style) against a pure `#000000` background.
+- **Interactive 3D Day/Night Earth Globe**: Built with a zero-dependency WebGL1 shader that renders real-time solar day/night lighting (terminator, twilight band, and nocturnal city lights) from the current clock and smoothly rotates along the shortest spherical path to focus on the selected Steam region (Google Earth style) against a pure `#000000` background.
 - **Zero Paid APIs & Zero pip Dependencies**: Runs purely on Python standard library + SQLite.
 <img width="2704" height="3970" alt="127 0 0 1_8787_ (1)" src="https://github.com/user-attachments/assets/347dc1b9-c17f-4881-bdd4-c7326941be1c" />
 
@@ -59,11 +59,14 @@ Open `http://127.0.0.1:8787` in your browser.
 
 ## 3D Globe & Texture Attribution
 
-The interactive 3D night Earth backdrop is rendered locally via a zero-dependency WebGL1 shader ([`public/terra-globe.js`](./public/terra-globe.js)) with no third-party wallpaper assets.
+The interactive 3D day/night Earth backdrop is rendered locally via a zero-dependency WebGL1 shader ([`public/terra-globe.js`](./public/terra-globe.js)) with no third-party wallpaper assets. The solar terminator position is calculated in real time from the system UTC clock and solar declination (no external APIs required).
 
-The bundled equirectangular night texture (`public/assets/earth-night.jpg`) is derived from **NASA Earth Observatory's Black Marble** imagery, which is in the **Public Domain** (U.S. Government work under 17 U.S.C. § 105).
+The bundled equirectangular Earth textures are derived from **NASA Earth Observatory** imagery, which is in the **Public Domain** (U.S. Government work under 17 U.S.C. § 105):
 
-You can swap `public/assets/earth-night.jpg` with any other equirectangular world map if desired.
+- `public/assets/earth-night.jpg` — **NASA Black Marble** nocturnal city lights map
+- `public/assets/earth-day.jpg` — **NASA Blue Marble** daytime Earth map
+
+You can swap either file with any other equirectangular world map if desired.
 
 ## Project Structure
 
@@ -77,7 +80,8 @@ Project-Terra/
 │   ├── app.js              # Client state, ZH/EN i18n, region switcher, SVG chart
 │   ├── favicon.svg         # Site icon
 │   └── assets/
-│       └── earth-night.jpg # NASA Black Marble (Public Domain) equirectangular map
+│       ├── earth-day.jpg   # NASA Blue Marble (Public Domain) daytime map
+│       └── earth-night.jpg # NASA Black Marble (Public Domain) night lights map
 ├── data/                   # Auto-created local SQLite database (gitignored)
 ├── LICENSE                 # PolyForm Noncommercial License 1.0.0
 ├── README.md

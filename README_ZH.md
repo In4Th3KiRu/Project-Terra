@@ -16,7 +16,7 @@
   - **自选监控**：按区域独立记录现价、参考史低、目标心理价与纯 SVG 日价格曲线。
 - **多版本价格校验**：自动解析 Steam `package_groups` 并校验真实版本名（如 `标准版` / `豪华版` / `黄金版` / `终极版` 等），过滤多人包、商业授权、原声带与独立 DLC 组合包。
 - **中 / 英文双向搜索**：支持在当前榜单内通过中文名、英文名、版本名或 AppID 搜索。
-- **交互式 3D 夜间地球背景**：基于零依赖 WebGL1 着色器本地实时渲染，切换 Steam 区域时地球沿最短球面路径平滑旋转定位到对应地区（类似 Google Earth），背景保持纯黑 `#000000`。
+- **交互式 3D 实时昼夜地球背景**：基于零依赖 WebGL1 着色器本地实时渲染，根据当前系统时间实时计算太阳直射点与晨昏线（白天展示蓝色星球、晨昏带呈现暖色散射、黑夜显示金色城市灯光）；切换 Steam 区域时地球沿最短球面路径平滑旋转定位（类似 Google Earth），背景保持纯黑 `#000000`。
 - **零付费接口 / 零第三方 Python 依赖**：仅使用 Python 标准库与内置 SQLite。
 <img width="2704" height="7248" alt="127 0 0 1_8787_ (2)" src="https://github.com/user-attachments/assets/e5dee035-eb02-44b3-86fa-eae7ba395329" />
 
@@ -59,11 +59,14 @@ python server.py
 
 ## 3D 地球与纹理来源说明
 
-背景为本地零依赖 WebGL1 着色器实时渲染的 3D 夜间地球（[`public/terra-globe.js`](./public/terra-globe.js)），已彻底移除第三方静态壁纸素材。
+背景为本地零依赖 WebGL1 着色器实时渲染的 3D 昼夜地球（[`public/terra-globe.js`](./public/terra-globe.js)），晨昏线位置基于系统 UTC 时间与太阳赤纬实时计算（无需任何外部接口），已彻底移除第三方静态壁纸素材。
 
-内置等距圆柱投影夜景贴图 `public/assets/earth-night.jpg` 源自 **NASA Earth Observatory Black Marble** 影像，属于美国政府 **公有领域（Public Domain, 17 U.S.C. § 105）** 作品，可安心开源及二次修改。
+内置的两张等距圆柱投影贴图均源自 **NASA Earth Observatory** 影像，属于美国政府 **公有领域（Public Domain, 17 U.S.C. § 105）** 作品，可安心开源及二次修改：
 
-如需自定义外观，可将任意等距圆柱投影世界地图替换至 `public/assets/earth-night.jpg` 后强刷浏览器。
+- `public/assets/earth-night.jpg` — **NASA Black Marble** 夜景城市灯光贴图
+- `public/assets/earth-day.jpg` — **NASA Blue Marble** 白天蓝色星球贴图
+
+如需自定义外观，可将任意等距圆柱投影世界地图替换至上述文件后强刷浏览器。
 
 ## 目录结构
 
@@ -77,6 +80,7 @@ Project-Terra/
 │   ├── app.js              # 前端交互、中英文词典、多区切换与 SVG 日价格曲线
 │   ├── favicon.svg         # 站点图标
 │   └── assets/
+│       ├── earth-day.jpg   # NASA Blue Marble（公有领域）白天贴图
 │       └── earth-night.jpg # NASA Black Marble（公有领域）夜景贴图
 ├── data/                   # 运行时自动生成的本地数据库（已纳入 .gitignore）
 ├── LICENSE                 # PolyForm Noncommercial License 1.0.0

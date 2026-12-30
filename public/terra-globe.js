@@ -2,7 +2,8 @@
   "use strict";
 
   const DEG2RAD = Math.PI / 180;
-  const TEXTURE_URL = "/assets/earth-night.jpg";
+  const NIGHT_TEXTURE_URL = "/assets/earth-night.jpg";
+  const DAY_TEXTURE_URL = "/assets/earth-day.jpg";
   const FOCAL = 2.65;
   const REST_DIST = 3.15;
   const REST_PROJ_RADIUS = FOCAL / Math.sqrt(REST_DIST * REST_DIST - 1.0);
@@ -34,10 +35,14 @@
     uniform float u_camDist;
     uniform mat3 u_rotMat;
     uniform vec3 u_targetDir;
+    uniform vec3 u_sunEarthDir;
+    uniform vec3 u_sunViewDir;
     uniform float u_flight;
     uniform float u_time;
-    uniform float u_texReady;
-    uniform sampler2D u_tex;
+    uniform float u_nightReady;
+    uniform float u_dayReady;
+    uniform sampler2D u_texNight;
+    uniform sampler2D u_texDay;
 
     const float PI = 3.14159265359;
     const float TWO_PI = 6.28318530718;
@@ -53,8 +58,8 @@
       float c = dot(ro, ro) - 1.0;
       float disc = b * b - c;
 
-      // Sunlit crescent from right / slightly upper-front
-      vec3 sunDir = normalize(vec3(0.92, 0.14, 0.22));
+      vec3 sunView = normalize(u_sunViewDir);
+      vec3 sunEarth = normalize(u_sunEarthDir);
 
       // Miss: render soft atmospheric outer crescent fading cleanly to #000000
       if (disc < 0.0) {
@@ -62,10 +67,12 @@
         float dOut = max(0.0, closestDist - 1.0);
         vec3 outerPos = ro + rd * (-b);
         vec3 outerN = normalize(outerPos);
-        float outerSun = smoothstep(-0.22, 0.86, dot(outerN, sunDir));
-        float halo = exp(-dOut * 22.0);
-        vec3 outerCol = vec3(0.30, 0.54, 0.90) * halo * outerSun * 0.48;
-        outerCol += vec3(0.06, 0.12, 0.24) * exp(-dOut * 34.0) * 0.18;
+        float outerDot = dot(outerN, sunView);
+        float outerSun = smoothstep(-0.20, 0.85, outerDot);
+        float outerTwilight = exp(-pow((outerDot + 0.02) / 0.24, 2.0));
+        vec3 outerCol = vec3(0.32, 0.58, 0.94) * exp(-dOut * 21.0) * outerSun * 0.52;
+        outerCol += vec3(0.88, 0.42, 0.16) * exp(-dOut * 28.0) * outerTwilight * 0.24;
+        outerCol += vec3(0.07, 0.14, 0.28) * exp(-dOut * 34.0) * 0.22;
         gl_FragColor = vec4(outerCol, 1.0);
         return;
       }
@@ -85,32 +92,54 @@
         clamp(0.5 - lat / PI, 0.001, 0.999)
       );
 
-      vec3 tex = texture2D(u_tex, uv).rgb * u_texReady;
+      float sunDot = dot(ep, sunEarth);
 
-      // Color grading: deep nocturnal navy Earth + warm golden city lights
-      float lum = max(tex.r, max(tex.g, tex.b));
-      float landMask = smoothstep(0.015, 0.22, tex.b * 0.65 + tex.g * 0.35 + tex.r * 0.15);
+      vec3 nightTex = texture2D(u_texNight, uv).rgb * u_nightReady;
+      vec3 dayTex = texture2D(u_texDay, uv).rgb;
+
+      // Night side: deep nocturnal navy Earth + warm golden city lights
+      float lum = max(nightTex.r, max(nightTex.g, nightTex.b));
+      float landMask = smoothstep(0.015, 0.22, nightTex.b * 0.65 + nightTex.g * 0.35 + nightTex.r * 0.15);
       float city = smoothstep(0.12, 0.86, lum);
 
       vec3 baseOcean = vec3(0.006, 0.015, 0.050);
       vec3 baseLand = vec3(0.026, 0.060, 0.152);
       vec3 base = mix(baseOcean, baseLand, landMask);
       base += vec3(0.020, 0.042, 0.098) * smoothstep(0.03, 0.32, lum);
+      vec3 nightSurface = base * (0.62 + 0.38 * smoothstep(-0.85, 0.05, sunDot));
 
       vec3 warmLight = mix(vec3(1.0, 0.72, 0.28), vec3(1.0, 0.94, 0.74), city);
       vec3 lights = warmLight * pow(city, 1.12) * (1.58 + 0.22 * u_flight);
 
-      // Directional limb shading (right softly lit, left melts into space)
-      float shade = 0.56 + 0.44 * smoothstep(-0.68, 0.78, dot(n, sunDir));
-      vec3 col = base * shade + lights * (0.78 + 0.22 * shade);
+      // Day side: orbital-graded NASA Blue Marble (restrained exposure for dark UI legibility)
+      vec3 dayFallback = mix(vec3(0.05, 0.14, 0.30), vec3(0.16, 0.26, 0.22), landMask);
+      vec3 daySample = mix(dayFallback, dayTex, u_dayReady);
+      vec3 dayGraded = pow(max(daySample, vec3(0.0)), vec3(1.12)) * 0.72;
+      float diff = pow(max(sunDot, 0.0), 0.72);
+      float oceanMask = smoothstep(0.04, 0.22, daySample.b - max(daySample.r, daySample.g) * 0.88);
+      vec3 halfVec = normalize(sunView - rd);
+      float spec = pow(max(dot(n, halfVec), 0.0), 26.0) * oceanMask * diff * 0.20;
+      vec3 daySurface = dayGraded * (0.14 + 0.86 * diff) + vec3(0.56, 0.76, 0.98) * spec;
 
-      // True Fresnel atmospheric rim glow on sunlit right crescent
+      // Day / twilight terminator / night blend
+      float dayMask = smoothstep(-0.10, 0.14, sunDot);
+      float nightMask = smoothstep(0.08, -0.14, sunDot);
+      float twilight = exp(-pow((sunDot + 0.015) / 0.095, 2.0));
+
+      vec3 col = mix(nightSurface, daySurface, dayMask);
+      col += vec3(0.84, 0.34, 0.12) * twilight * (0.20 + 0.16 * dayMask);
+      col += lights * nightMask;
+
+      // True Fresnel atmospheric rim glow aligned with real-time sun direction
       float viewDot = max(dot(n, -rd), 0.0);
       float rim = 1.0 - viewDot;
-      float sunRim = smoothstep(-0.18, 0.84, dot(n, sunDir));
-      vec3 atmo = vec3(0.42, 0.66, 0.96) * pow(rim, 3.0) * sunRim * 1.28
-                + vec3(0.86, 0.94, 1.00) * pow(rim, 9.5) * sunRim * 1.40;
-      vec3 shadowRim = vec3(0.09, 0.19, 0.40) * pow(rim, 4.4) * 0.34;
+      float nSunDot = dot(n, sunView);
+      float sunRim = smoothstep(-0.18, 0.84, nSunDot);
+      float twilightRim = exp(-pow((nSunDot + 0.02) / 0.24, 2.0));
+      vec3 atmo = vec3(0.38, 0.66, 0.98) * pow(rim, 3.0) * sunRim * 1.15
+                + vec3(0.84, 0.93, 1.00) * pow(rim, 8.8) * sunRim * 1.08
+                + vec3(0.92, 0.44, 0.18) * pow(rim, 3.8) * twilightRim * 0.45;
+      vec3 shadowRim = vec3(0.09, 0.20, 0.42) * pow(rim, 4.2) * 0.36;
       col += atmo + shadowRim;
 
       // Active-region pinpoint beacon + breathing pulse ring (softly dims mid-flight)
@@ -124,9 +153,11 @@
 
       // Smooth anti-aliased sphere edge against outer halo
       float edgeMask = smoothstep(0.0, 0.018, sqrtDisc);
-      float outerSunEdge = smoothstep(-0.22, 0.86, dot(n, sunDir));
-      vec3 edgeHalo = vec3(0.30, 0.54, 0.90) * outerSunEdge * 0.48
-                    + vec3(0.06, 0.12, 0.24) * 0.18;
+      float outerSunEdge = smoothstep(-0.20, 0.85, nSunDot);
+      float outerTwilightEdge = exp(-pow((nSunDot + 0.02) / 0.24, 2.0));
+      vec3 edgeHalo = vec3(0.32, 0.58, 0.94) * outerSunEdge * 0.52
+                    + vec3(0.88, 0.42, 0.16) * outerTwilightEdge * 0.24
+                    + vec3(0.07, 0.14, 0.28) * 0.22;
       col = mix(edgeHalo, col, edgeMask);
 
       gl_FragColor = vec4(col, 1.0);
@@ -264,15 +295,40 @@
     return t < 0.5 ? 16 * t * t * t * t * t : 1 - Math.pow(-2 * t + 2, 5) / 2;
   }
 
+  // Real-time astronomical subsolar point in Earth-fixed coordinates (zero external APIs)
+  function computeSubsolarInfo(date) {
+    const now = date || new Date();
+    const utcHours =
+      now.getUTCHours() + now.getUTCMinutes() / 60 + now.getUTCSeconds() / 3600;
+    const dayOfYear =
+      (now.getTime() - Date.UTC(now.getUTCFullYear(), 0, 0)) / 86400000;
+    const B = ((2 * Math.PI) / 365.24) * (dayOfYear - 81);
+    const eotMin =
+      9.87 * Math.sin(2 * B) - 7.53 * Math.cos(B) - 1.5 * Math.sin(B);
+    const rawLon = (12.0 - (utcHours + eotMin / 60)) * 15.0 + 180;
+    const sunLonDeg = (((rawLon % 360) + 360) % 360) - 180;
+    const sunLatDeg =
+      -23.44 * Math.cos(((2 * Math.PI) / 365.24) * (dayOfYear + 10));
+    return {
+      sunLatDeg,
+      sunLonDeg,
+      dir: latLonToVec3(sunLatDeg, sunLonDeg),
+    };
+  }
+
   // ==================== State ====================
 
   let canvas = null;
   let gl = null;
   let ctx2d = null;
   let program = null;
-  let earthTexture = null;
+  let nightTexture = null;
+  let dayTexture = null;
   let uniforms = {};
-  let texReady = 0;
+  let nightReady = 0;
+  let dayReady = 0;
+  let solarInfo = computeSubsolarInfo();
+  let lastSunUpdateMs = 0;
 
   let curQuat = quatFromLatLon(REGION_COORDS.cn.lat, REGION_COORDS.cn.lon);
   let targetQuat = curQuat.slice();
@@ -316,14 +372,15 @@
     }
   }
 
-  function loadTexture() {
+  function bindSingleTexture(url, unitIndex, uniformLoc, onLoaded) {
     if (!gl) return;
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => {
       if (!gl) return;
-      earthTexture = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, earthTexture);
+      const tex = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0 + unitIndex);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       // NPOT-safe parameters for universal WebGL1 GPU compatibility
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -331,13 +388,26 @@
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-      gl.uniform1i(uniforms.tex, 0);
-      texReady = 1.0;
+      gl.useProgram(program);
+      gl.uniform1i(uniformLoc, unitIndex);
+      onLoaded(tex);
     };
     img.onerror = () => {
-      console.warn("[TerraGlobe] Failed to load texture:", TEXTURE_URL);
+      console.warn("[TerraGlobe] Failed to load texture:", url);
     };
-    img.src = TEXTURE_URL;
+    img.src = url;
+  }
+
+  function loadTextures() {
+    if (!gl) return;
+    bindSingleTexture(NIGHT_TEXTURE_URL, 0, uniforms.texNight, (tex) => {
+      nightTexture = tex;
+      nightReady = 1.0;
+    });
+    bindSingleTexture(DAY_TEXTURE_URL, 1, uniforms.texDay, (tex) => {
+      dayTexture = tex;
+      dayReady = 1.0;
+    });
   }
 
   function renderFallback2D() {
@@ -411,6 +481,11 @@
       renderQuat = quatMul(curQuat, qSway);
     }
 
+    if (now - lastSunUpdateMs > 5000) {
+      solarInfo = computeSubsolarInfo();
+      lastSunUpdateMs = now;
+    }
+
     if (gl && program) {
       const w = canvas.width;
       const h = canvas.height;
@@ -424,14 +499,27 @@
 
       quatToMat3(renderQuat, rotMatBuf);
 
+      // Compute view-space sun direction = rotMat^T * sunEarthDir in JS (WebGL1 lacks transpose())
+      const sx = solarInfo.dir[0];
+      const sy = solarInfo.dir[1];
+      const sz = solarInfo.dir[2];
+      const svx = rotMatBuf[0] * sx + rotMatBuf[1] * sy + rotMatBuf[2] * sz;
+      const svy = rotMatBuf[3] * sx + rotMatBuf[4] * sy + rotMatBuf[5] * sz;
+      const svz = rotMatBuf[6] * sx + rotMatBuf[7] * sy + rotMatBuf[8] * sz;
+
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.useProgram(program);
 
-      if (earthTexture) {
+      if (nightTexture) {
         gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, earthTexture);
-        gl.uniform1i(uniforms.tex, 0);
+        gl.bindTexture(gl.TEXTURE_2D, nightTexture);
+        gl.uniform1i(uniforms.texNight, 0);
+      }
+      if (dayTexture) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, dayTexture);
+        gl.uniform1i(uniforms.texDay, 1);
       }
 
       gl.uniform2f(uniforms.res, w, h);
@@ -440,9 +528,12 @@
       gl.uniform1f(uniforms.camDist, camDist);
       gl.uniformMatrix3fv(uniforms.rotMat, false, rotMatBuf);
       gl.uniform3f(uniforms.targetDir, targetDir[0], targetDir[1], targetDir[2]);
+      gl.uniform3f(uniforms.sunEarthDir, sx, sy, sz);
+      gl.uniform3f(uniforms.sunViewDir, svx, svy, svz);
       gl.uniform1f(uniforms.flight, flightBell);
       gl.uniform1f(uniforms.time, elapsedSec);
-      gl.uniform1f(uniforms.texReady, texReady);
+      gl.uniform1f(uniforms.nightReady, nightReady);
+      gl.uniform1f(uniforms.dayReady, dayReady);
 
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     } else if (ctx2d) {
@@ -505,13 +596,17 @@
       camDist: gl.getUniformLocation(program, "u_camDist"),
       rotMat: gl.getUniformLocation(program, "u_rotMat"),
       targetDir: gl.getUniformLocation(program, "u_targetDir"),
+      sunEarthDir: gl.getUniformLocation(program, "u_sunEarthDir"),
+      sunViewDir: gl.getUniformLocation(program, "u_sunViewDir"),
       flight: gl.getUniformLocation(program, "u_flight"),
       time: gl.getUniformLocation(program, "u_time"),
-      texReady: gl.getUniformLocation(program, "u_texReady"),
-      tex: gl.getUniformLocation(program, "u_tex"),
+      nightReady: gl.getUniformLocation(program, "u_nightReady"),
+      dayReady: gl.getUniformLocation(program, "u_dayReady"),
+      texNight: gl.getUniformLocation(program, "u_texNight"),
+      texDay: gl.getUniformLocation(program, "u_texDay"),
     };
 
-    loadTexture();
+    loadTextures();
     return true;
   }
 
@@ -578,5 +673,12 @@
     startLoop();
   }
 
-  window.TerraGlobe = { init, focusRegion };
+  function getSolarInfo() {
+    return {
+      sunLatDeg: solarInfo.sunLatDeg,
+      sunLonDeg: solarInfo.sunLonDeg,
+    };
+  }
+
+  window.TerraGlobe = { init, focusRegion, getSolarInfo };
 })();
