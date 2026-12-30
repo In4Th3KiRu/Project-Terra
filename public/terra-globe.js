@@ -3,6 +3,9 @@
 
   const DEG2RAD = Math.PI / 180;
   const TEXTURE_URL = "/assets/earth-night.jpg";
+  const FOCAL = 2.65;
+  const REST_DIST = 3.15;
+  const REST_PROJ_RADIUS = FOCAL / Math.sqrt(REST_DIST * REST_DIST - 1.0);
 
   const REGION_COORDS = {
     cn: { lat: 35.0, lon: 108.0 },
@@ -27,57 +30,56 @@
 
     uniform vec2 u_res;
     uniform vec2 u_center;
-    uniform float u_radius;
-    uniform float u_lat;
-    uniform float u_lon;
-    uniform float u_targetLat;
-    uniform float u_targetLon;
+    uniform float u_scale;
+    uniform float u_camDist;
+    uniform mat3 u_rotMat;
+    uniform vec3 u_targetDir;
+    uniform float u_flight;
     uniform float u_time;
     uniform float u_texReady;
     uniform sampler2D u_tex;
 
     const float PI = 3.14159265359;
     const float TWO_PI = 6.28318530718;
+    const float FOCAL = 2.65;
 
     void main() {
-      vec2 p = (gl_FragCoord.xy - u_center) / max(1.0, u_radius);
-      float r2 = dot(p, p);
-      float r = sqrt(r2);
+      vec2 p = (gl_FragCoord.xy - u_center) / max(1.0, u_scale);
+      vec3 ro = vec3(0.0, 0.0, u_camDist);
+      vec3 rd = normalize(vec3(p, -FOCAL));
 
-      // Sunlit crescent coming from right / slightly top-front (matches cosmic night-Earth look)
-      vec3 sunDir = normalize(vec3(0.92, 0.14, 0.20));
+      // Ray-unit-sphere intersection (sphere centered at origin, radius 1.0)
+      float b = dot(ro, rd);
+      float c = dot(ro, ro) - 1.0;
+      float disc = b * b - c;
 
-      // Outside sphere: soft outer atmospheric crescent fading cleanly to pure #000000
-      if (r2 > 1.0) {
-        vec3 outerN = normalize(vec3(p, 0.0));
-        float outerSun = smoothstep(-0.22, 0.85, dot(outerN, sunDir));
-        float halo = exp(-(r - 1.0) * 24.0);
-        vec3 outerColor = vec3(0.30, 0.52, 0.86) * halo * outerSun * 0.44;
-        // Subtle cool night edge on shadow side
-        outerColor += vec3(0.06, 0.12, 0.24) * exp(-(r - 1.0) * 34.0) * 0.16;
-        gl_FragColor = vec4(outerColor, 1.0);
+      // Sunlit crescent from right / slightly upper-front
+      vec3 sunDir = normalize(vec3(0.92, 0.14, 0.22));
+
+      // Miss: render soft atmospheric outer crescent fading cleanly to #000000
+      if (disc < 0.0) {
+        float closestDist = sqrt(max(0.0, dot(ro, ro) - b * b));
+        float dOut = max(0.0, closestDist - 1.0);
+        vec3 outerPos = ro + rd * (-b);
+        vec3 outerN = normalize(outerPos);
+        float outerSun = smoothstep(-0.22, 0.86, dot(outerN, sunDir));
+        float halo = exp(-dOut * 22.0);
+        vec3 outerCol = vec3(0.30, 0.54, 0.90) * halo * outerSun * 0.48;
+        outerCol += vec3(0.06, 0.12, 0.24) * exp(-dOut * 34.0) * 0.18;
+        gl_FragColor = vec4(outerCol, 1.0);
         return;
       }
 
-      // Surface normal on visible hemisphere (+X East/Right, +Y North/Up, +Z Front)
-      vec3 n = vec3(p.x, p.y, sqrt(max(0.0, 1.0 - r2)));
+      float sqrtDisc = sqrt(disc);
+      float hitT = -b - sqrtDisc;
+      vec3 hitPos = ro + rd * hitT;
+      vec3 n = normalize(hitPos);
 
-      // Rotate view normal into Earth-fixed coordinates: pitch by u_lat (X), yaw by u_lon (Y)
-      float clat = cos(u_lat);
-      float slat = sin(u_lat);
-      float x1 = n.x;
-      float y1 = n.y * clat + n.z * slat;
-      float z1 = -n.y * slat + n.z * clat;
+      // Rotate camera-space surface normal into Earth-fixed coordinates via SLERP matrix
+      vec3 ep = normalize(u_rotMat * n);
 
-      float clon = cos(u_lon);
-      float slon = sin(u_lon);
-      float px = x1 * clon + z1 * slon;
-      float py = y1;
-      float pz = -x1 * slon + z1 * clon;
-
-      // Equirectangular UV with manual fract wrap for universal WebGL1 NPOT compatibility
-      float lon = atan(px, pz);
-      float lat = asin(clamp(py, -1.0, 1.0));
+      float lon = atan(ep.x, ep.z);
+      float lat = asin(clamp(ep.y, -1.0, 1.0));
       vec2 uv = vec2(
         fract(0.5 + lon / TWO_PI),
         clamp(0.5 - lat / PI, 0.001, 0.999)
@@ -85,92 +87,208 @@
 
       vec3 tex = texture2D(u_tex, uv).rgb * u_texReady;
 
-      // Color grade: deep midnight-blue Earth + warm golden city lights
+      // Color grading: deep nocturnal navy Earth + warm golden city lights
       float lum = max(tex.r, max(tex.g, tex.b));
       float landMask = smoothstep(0.015, 0.22, tex.b * 0.65 + tex.g * 0.35 + tex.r * 0.15);
-      float city = smoothstep(0.14, 0.88, lum);
+      float city = smoothstep(0.12, 0.86, lum);
 
-      vec3 baseOcean = vec3(0.005, 0.013, 0.044);
-      vec3 baseLand = vec3(0.022, 0.052, 0.135);
+      vec3 baseOcean = vec3(0.006, 0.015, 0.050);
+      vec3 baseLand = vec3(0.026, 0.060, 0.152);
       vec3 base = mix(baseOcean, baseLand, landMask);
+      base += vec3(0.020, 0.042, 0.098) * smoothstep(0.03, 0.32, lum);
 
-      // Add subtle faint blue texture variation so continents read softly even unlit
-      base += vec3(0.018, 0.036, 0.088) * smoothstep(0.04, 0.35, lum);
+      vec3 warmLight = mix(vec3(1.0, 0.72, 0.28), vec3(1.0, 0.94, 0.74), city);
+      vec3 lights = warmLight * pow(city, 1.12) * (1.58 + 0.22 * u_flight);
 
-      vec3 warmLight = mix(vec3(1.0, 0.72, 0.28), vec3(1.0, 0.93, 0.72), city);
-      vec3 lights = warmLight * pow(city, 1.15) * 1.48;
-
-      // Directional limb shading (right softly lit, left melts into dark space)
+      // Directional limb shading (right softly lit, left melts into space)
       float shade = 0.56 + 0.44 * smoothstep(-0.68, 0.78, dot(n, sunDir));
       vec3 col = base * shade + lights * (0.78 + 0.22 * shade);
 
-      // Sharp crescent atmospheric rim on sunlit right edge
-      float rim = 1.0 - max(n.z, 0.0);
-      float sunRim = smoothstep(-0.18, 0.82, dot(n, sunDir));
-      vec3 atmo = vec3(0.42, 0.66, 0.96) * pow(rim, 3.2) * sunRim * 1.25
-                + vec3(0.86, 0.94, 1.00) * pow(rim, 10.0) * sunRim * 1.35;
-      vec3 shadowRim = vec3(0.09, 0.19, 0.40) * pow(rim, 4.5) * 0.34;
+      // True Fresnel atmospheric rim glow on sunlit right crescent
+      float viewDot = max(dot(n, -rd), 0.0);
+      float rim = 1.0 - viewDot;
+      float sunRim = smoothstep(-0.18, 0.84, dot(n, sunDir));
+      vec3 atmo = vec3(0.42, 0.66, 0.96) * pow(rim, 3.0) * sunRim * 1.28
+                + vec3(0.86, 0.94, 1.00) * pow(rim, 9.5) * sunRim * 1.40;
+      vec3 shadowRim = vec3(0.09, 0.19, 0.40) * pow(rim, 4.4) * 0.34;
       col += atmo + shadowRim;
 
-      // Subtle active-region beacon (Google Earth focus pinpoint + breathing pulse ring)
-      vec3 targetVec = vec3(
-        cos(u_targetLat) * sin(u_targetLon),
-        sin(u_targetLat),
-        cos(u_targetLat) * cos(u_targetLon)
-      );
-      float ang = acos(clamp(dot(normalize(vec3(px, py, pz)), targetVec), -1.0, 1.0));
-      float dotGlow = smoothstep(0.024, 0.005, ang);
-      float pulseT = fract(u_time * 0.38);
-      float pulseR = mix(0.018, 0.072, pulseT);
-      float pulseRing = smoothstep(0.008, 0.0, abs(ang - pulseR)) * (1.0 - pulseT) * 0.55;
-      col += vec3(0.95, 0.86, 0.62) * (dotGlow * 0.78 + pulseRing);
+      // Active-region pinpoint beacon + breathing pulse ring (softly dims mid-flight)
+      float ang = acos(clamp(dot(ep, normalize(u_targetDir)), -1.0, 1.0));
+      float dotGlow = smoothstep(0.025, 0.005, ang);
+      float pulseT = fract(u_time * 0.42);
+      float pulseR = mix(0.018, 0.075, pulseT);
+      float pulseRing = smoothstep(0.009, 0.0, abs(ang - pulseR)) * (1.0 - pulseT) * 0.60;
+      float beaconFade = 1.0 - 0.55 * u_flight;
+      col += vec3(0.96, 0.87, 0.62) * (dotGlow * 0.88 + pulseRing) * beaconFade;
 
-      // Anti-aliased outer sphere edge
-      float edgeMask = smoothstep(1.0, 0.991, r);
-      col *= edgeMask;
+      // Smooth anti-aliased sphere edge against outer halo
+      float edgeMask = smoothstep(0.0, 0.018, sqrtDisc);
+      float outerSunEdge = smoothstep(-0.22, 0.86, dot(n, sunDir));
+      vec3 edgeHalo = vec3(0.30, 0.54, 0.90) * outerSunEdge * 0.48
+                    + vec3(0.06, 0.12, 0.24) * 0.18;
+      col = mix(edgeHalo, col, edgeMask);
 
       gl_FragColor = vec4(col, 1.0);
     }
   `;
 
+  // ==================== Quaternion & Matrix Math ====================
+
+  function latLonToVec3(latDeg, lonDeg) {
+    const lat = latDeg * DEG2RAD;
+    const lon = lonDeg * DEG2RAD;
+    const cl = Math.cos(lat);
+    return [cl * Math.sin(lon), Math.sin(lat), cl * Math.cos(lon)];
+  }
+
+  // Returns unit quaternion matching M = Ry(lon) * Rx(lat), mapping camera (0,0,1) -> lat/lon surface normal
+  function quatFromLatLon(latDeg, lonDeg) {
+    const lat = latDeg * DEG2RAD;
+    const lon = lonDeg * DEG2RAD;
+    const cl = Math.cos(lat);
+    const sl = Math.sin(lat);
+    const co = Math.cos(lon);
+    const so = Math.sin(lon);
+
+    // Row-major entries of M = Ry(lon) * Rx(lat)
+    const m00 = co;
+    const m01 = -so * sl;
+    const m02 = so * cl;
+    const m10 = 0;
+    const m11 = cl;
+    const m12 = sl;
+    const m20 = -so;
+    const m21 = -co * sl;
+    const m22 = co * cl;
+
+    const trace = m00 + m11 + m22;
+    let x, y, z, w;
+    if (trace > 0) {
+      const s = 0.5 / Math.sqrt(trace + 1.0);
+      w = 0.25 / s;
+      x = (m21 - m12) * s;
+      y = (m02 - m20) * s;
+      z = (m10 - m01) * s;
+    } else if (m00 > m11 && m00 > m22) {
+      const s = 2.0 * Math.sqrt(1.0 + m00 - m11 - m22);
+      w = (m21 - m12) / s;
+      x = 0.25 * s;
+      y = (m01 + m10) / s;
+      z = (m02 + m20) / s;
+    } else if (m11 > m22) {
+      const s = 2.0 * Math.sqrt(1.0 + m11 - m00 - m22);
+      w = (m02 - m20) / s;
+      x = (m01 + m10) / s;
+      y = 0.25 * s;
+      z = (m12 + m21) / s;
+    } else {
+      const s = 2.0 * Math.sqrt(1.0 + m22 - m00 - m11);
+      w = (m10 - m01) / s;
+      x = (m02 + m20) / s;
+      y = (m12 + m21) / s;
+      z = 0.25 * s;
+    }
+
+    const len = Math.hypot(x, y, z, w) || 1;
+    return [x / len, y / len, z / len, w / len];
+  }
+
+  function quatMul(a, b) {
+    return [
+      a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+      a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+      a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+      a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+    ];
+  }
+
+  function quatDot(a, b) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+  }
+
+  function quatSlerp(a, b, t) {
+    let bx = b[0], by = b[1], bz = b[2], bw = b[3];
+    let dot = quatDot(a, b);
+    if (dot < 0) {
+      dot = -dot;
+      bx = -bx;
+      by = -by;
+      bz = -bz;
+      bw = -bw;
+    }
+    if (dot > 0.9995) {
+      const rx = a[0] + t * (bx - a[0]);
+      const ry = a[1] + t * (by - a[1]);
+      const rz = a[2] + t * (bz - a[2]);
+      const rw = a[3] + t * (bw - a[3]);
+      const l = Math.hypot(rx, ry, rz, rw) || 1;
+      return [rx / l, ry / l, rz / l, rw / l];
+    }
+    const theta0 = Math.acos(Math.min(1, dot));
+    const sinTheta0 = Math.sin(theta0);
+    const theta = theta0 * t;
+    const s0 = Math.sin(theta0 - theta) / sinTheta0;
+    const s1 = Math.sin(theta) / sinTheta0;
+    return [
+      s0 * a[0] + s1 * bx,
+      s0 * a[1] + s1 * by,
+      s0 * a[2] + s1 * bz,
+      s0 * a[3] + s1 * bw,
+    ];
+  }
+
+  // Returns column-major Float32Array(9) for WebGL uniformMatrix3fv
+  function quatToMat3(q, out) {
+    const x = q[0], y = q[1], z = q[2], w = q[3];
+    const xx = x * x, yy = y * y, zz = z * z;
+    const xy = x * y, xz = x * z, yz = y * z;
+    const wx = w * x, wy = w * y, wz = w * z;
+
+    // Column 0
+    out[0] = 1 - 2 * (yy + zz);
+    out[1] = 2 * (xy + wz);
+    out[2] = 2 * (xz - wy);
+    // Column 1
+    out[3] = 2 * (xy - wz);
+    out[4] = 1 - 2 * (xx + zz);
+    out[5] = 2 * (yz + wx);
+    // Column 2
+    out[6] = 2 * (xz + wy);
+    out[7] = 2 * (yz - wx);
+    out[8] = 1 - 2 * (xx + yy);
+    return out;
+  }
+
+  function easeInOutQuint(t) {
+    return t < 0.5 ? 16 * t * t * t * t * t : 1 - Math.pow(-2 * t + 2, 5) / 2;
+  }
+
+  // ==================== State ====================
+
   let canvas = null;
   let gl = null;
   let ctx2d = null;
   let program = null;
+  let earthTexture = null;
   let uniforms = {};
   let texReady = 0;
 
-  let curLat = REGION_COORDS.cn.lat;
-  let curLon = REGION_COORDS.cn.lon;
-  let targetLat = curLat;
-  let targetLon = curLon;
+  let curQuat = quatFromLatLon(REGION_COORDS.cn.lat, REGION_COORDS.cn.lon);
+  let targetQuat = curQuat.slice();
+  let startQuat = curQuat.slice();
+  let targetDir = latLonToVec3(REGION_COORDS.cn.lat, REGION_COORDS.cn.lon);
+  let rotMatBuf = new Float32Array(9);
 
-  let animStartLat = curLat;
-  let animStartLon = curLon;
-  let animDeltaLon = 0;
-  let animStartTime = 0;
-  let animDuration = 0;
+  let animStartTime = -1; // -1 latches on next RAF frame so DOM churn never eats opening frames
+  let animDuration = 1600;
+  let animAngleRad = 0;
   let animating = false;
 
   let rafId = null;
   let initialized = false;
   let hidden = false;
   let startClock = performance.now();
-
-  const reduceMotion = () =>
-    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  function shortestLonDelta(fromLon, toLon) {
-    return ((((toLon - fromLon) % 360) + 540) % 360) - 180;
-  }
-
-  function normalizeLon(lon) {
-    return ((((lon + 180) % 360) + 360) % 360) - 180;
-  }
-
-  function easeInOutCubic(t) {
-    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-  }
 
   function compileShader(context, type, src) {
     const shader = context.createShader(type);
@@ -204,8 +322,8 @@
     img.crossOrigin = "anonymous";
     img.onload = () => {
       if (!gl) return;
-      const tex = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, tex);
+      earthTexture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, earthTexture);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       // NPOT-safe parameters for universal WebGL1 GPU compatibility
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -259,45 +377,70 @@
     }
 
     const elapsedSec = (now - startClock) * 0.001;
+    let camDist = REST_DIST;
+    let flightBell = 0;
 
     if (animating) {
+      if (animStartTime < 0) animStartTime = now;
       const t = Math.min(1, (now - animStartTime) / Math.max(1, animDuration));
-      const e = easeInOutCubic(t);
-      curLat = animStartLat + (targetLat - animStartLat) * e;
-      curLon = normalizeLon(animStartLon + animDeltaLon * e);
+      const e = easeInOutQuint(t);
+      curQuat = quatSlerp(startQuat, targetQuat, e);
+
+      // Google Earth-style orbital pull-back and smooth zoom-in landing
+      flightBell = Math.sin(Math.PI * t);
+      const lift = 0.72 * Math.min(1, animAngleRad / 1.4);
+      camDist = REST_DIST + lift * flightBell;
+
       if (t >= 1) {
         animating = false;
-        curLat = targetLat;
-        curLon = targetLon;
+        curQuat = targetQuat.slice();
+        camDist = REST_DIST;
+        flightBell = 0;
       }
     }
 
-    // Subtle alive orbital micro-sway when idle (keeps selected region centered)
-    const swayLon = reduceMotion() || animating ? 0 : Math.sin(elapsedSec * 0.34) * 1.2;
-    const swayLat = reduceMotion() || animating ? 0 : Math.cos(elapsedSec * 0.25) * 0.45;
+    // Gentle orbital micro-sway when idle
+    let renderQuat = curQuat;
+    if (!animating) {
+      const swayLon = Math.sin(elapsedSec * 0.34) * 1.0 * DEG2RAD;
+      const swayLat = Math.cos(elapsedSec * 0.25) * 0.4 * DEG2RAD;
+      const qSway = quatMul(
+        [0, Math.sin(swayLon * 0.5), 0, Math.cos(swayLon * 0.5)],
+        [Math.sin(swayLat * 0.5), 0, 0, Math.cos(swayLat * 0.5)]
+      );
+      renderQuat = quatMul(curQuat, qSway);
+    }
 
     if (gl && program) {
       const w = canvas.width;
       const h = canvas.height;
       const isDesktop = window.innerWidth > 900;
       const cx = isDesktop ? w * 0.64 : w * 0.5;
-      // gl_FragCoord.y is bottom-up
       const cy = isDesktop ? h * 0.52 : h * 0.64;
-      const radius = isDesktop
+      const targetRadiusPx = isDesktop
         ? Math.min(w * 0.40, h * 0.43)
         : Math.min(w * 0.46, h * 0.36);
+      const scale = targetRadiusPx / REST_PROJ_RADIUS;
+
+      quatToMat3(renderQuat, rotMatBuf);
 
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.useProgram(program);
 
+      if (earthTexture) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, earthTexture);
+        gl.uniform1i(uniforms.tex, 0);
+      }
+
       gl.uniform2f(uniforms.res, w, h);
       gl.uniform2f(uniforms.center, cx, cy);
-      gl.uniform1f(uniforms.radius, radius);
-      gl.uniform1f(uniforms.lat, (curLat + swayLat) * DEG2RAD);
-      gl.uniform1f(uniforms.lon, (curLon + swayLon) * DEG2RAD);
-      gl.uniform1f(uniforms.targetLat, targetLat * DEG2RAD);
-      gl.uniform1f(uniforms.targetLon, targetLon * DEG2RAD);
+      gl.uniform1f(uniforms.scale, scale);
+      gl.uniform1f(uniforms.camDist, camDist);
+      gl.uniformMatrix3fv(uniforms.rotMat, false, rotMatBuf);
+      gl.uniform3f(uniforms.targetDir, targetDir[0], targetDir[1], targetDir[2]);
+      gl.uniform1f(uniforms.flight, flightBell);
       gl.uniform1f(uniforms.time, elapsedSec);
       gl.uniform1f(uniforms.texReady, texReady);
 
@@ -358,11 +501,11 @@
     uniforms = {
       res: gl.getUniformLocation(program, "u_res"),
       center: gl.getUniformLocation(program, "u_center"),
-      radius: gl.getUniformLocation(program, "u_radius"),
-      lat: gl.getUniformLocation(program, "u_lat"),
-      lon: gl.getUniformLocation(program, "u_lon"),
-      targetLat: gl.getUniformLocation(program, "u_targetLat"),
-      targetLon: gl.getUniformLocation(program, "u_targetLon"),
+      scale: gl.getUniformLocation(program, "u_scale"),
+      camDist: gl.getUniformLocation(program, "u_camDist"),
+      rotMat: gl.getUniformLocation(program, "u_rotMat"),
+      targetDir: gl.getUniformLocation(program, "u_targetDir"),
+      flight: gl.getUniformLocation(program, "u_flight"),
       time: gl.getUniformLocation(program, "u_time"),
       texReady: gl.getUniformLocation(program, "u_texReady"),
       tex: gl.getUniformLocation(program, "u_tex"),
@@ -375,36 +518,32 @@
   function focusRegion(regionCode, instant = false) {
     const code = String(regionCode || "cn").toLowerCase();
     const coord = REGION_COORDS[code] || REGION_COORDS.cn;
+    const nextQuat = quatFromLatLon(coord.lat, coord.lon);
+    targetDir = latLonToVec3(coord.lat, coord.lon);
 
-    if (instant || reduceMotion()) {
-      curLat = coord.lat;
-      curLon = coord.lon;
-      targetLat = coord.lat;
-      targetLon = coord.lon;
+    if (instant) {
+      curQuat = nextQuat.slice();
+      targetQuat = nextQuat.slice();
       animating = false;
       return;
     }
 
-    const deltaLon = shortestLonDelta(curLon, coord.lon);
-    const deltaLat = coord.lat - curLat;
-    const dist = Math.hypot(deltaLon, deltaLat);
+    const dot = Math.min(1, Math.abs(quatDot(curQuat, nextQuat)));
+    const angleRad = 2 * Math.acos(dot);
 
-    targetLat = coord.lat;
-    targetLon = coord.lon;
+    startQuat = curQuat.slice();
+    targetQuat = nextQuat.slice();
+    animAngleRad = angleRad;
 
-    if (dist < 0.15) {
-      curLat = targetLat;
-      curLon = targetLon;
+    if (angleRad < 0.005) {
+      curQuat = nextQuat.slice();
       animating = false;
       return;
     }
 
-    animStartLat = curLat;
-    animStartLon = curLon;
-    animDeltaLon = deltaLon;
-    animStartTime = performance.now();
-    // Scale flight duration smoothly between 900ms and 1650ms by spherical distance
-    animDuration = Math.min(1650, Math.max(900, 720 + dist * 6.0));
+    // Silky Google-Earth-style flight duration: 1350ms to 2100ms
+    animDuration = Math.min(2100, Math.max(1350, 1150 + angleRad * 380));
+    animStartTime = -1;
     animating = true;
     startLoop();
   }
